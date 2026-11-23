@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frappe — protos réglages</title>
+<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Special+Elite&family=Cutive+Mono&family=IBM+Plex+Mono&family=Space+Mono&display=swap" rel="stylesheet">
+<!-- Prototypes of 4 ways to reach the settings without a separate panel. The text is fixed,
+     but the settings really apply (theme, font, modes) so the feel can be judged. -->
+<style>
+  :root { --paper:#fbfaf6; --ink:#1d1b18; --faint:#8b857a; --accent:#c8553d; --rule:#d8d3c8; --lamp:rgba(255,196,110,.2); --ribbon:#b8322a; --font:'Courier Prime'; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body { background: var(--paper); color: var(--ink); font-family: 'Courier Prime', monospace; transition: background .3s, color .3s; }
+
+  /* proto chrome: variant tabs */
+  #tabs { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; z-index: 50;
+          font: 12px system-ui, sans-serif; background: #222; padding: 4px; border-radius: 8px; }
+  #tabs button { all: unset; cursor: pointer; color: #bbb; padding: 5px 12px; border-radius: 5px; }
+  #tabs button.on { background: #fff; color: #111; }
+  #hint { position: fixed; top: 52px; left: 50%; transform: translateX(-50%); font: 12px system-ui, sans-serif; color: #888; z-index: 50; text-align: center; width: min(640px, 92vw); }
+
+  /* the page (fixed sample) */
+  #lamp { position: fixed; left: 0; right: 0; top: 60vh; height: 7em; transform: translateY(-50%);
+          background: radial-gradient(ellipse 55% 50% at 50% 50%, var(--lamp), transparent 72%); }
+  #page { position: absolute; left: 50%; top: 60vh; transform: translate(-50%, -78%); width: min(62ch, calc(100vw - 32px));
+          font-family: var(--font), monospace; font-size: clamp(17px, 2.1vw, 22px); line-height: 1.8; }
+  .s { opacity: .18; filter: blur(.35px); transition: opacity .4s; }
+  .s.on { opacity: 1; filter: none; }
+  body.blind .s:not(.on) { opacity: 0; }
+  body.ribbon .r { color: var(--ribbon); }
+  .x { display: none; text-decoration: line-through; opacity: .45; }
+  body.noback .x { display: inline; }
+  .caret { display: inline-block; width: 2px; height: 1.15em; vertical-align: -.22em; background: var(--accent); margin: 0 -1px; animation: blink 1.1s steps(1) infinite; }
+  body.ribbon .caret { background: var(--ribbon); }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* shared bar look */
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 14px 16px 18px; font-size: 13px; color: var(--faint);
+         letter-spacing: .03em; display: none; }
+  .bar.show { display: block; }
+  .row { display: flex; justify-content: center; align-items: center; gap: 10px 18px; flex-wrap: wrap; }
+  .bar b.n { color: var(--ink); }
+  .btn { font: inherit; color: var(--faint); background: none; border: 1px solid var(--rule); border-radius: 4px; padding: 3px 9px; cursor: pointer; }
+  .btn:hover { color: var(--ink); border-color: var(--ink); }
+  select { font: inherit; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--rule); }
+  option { background: var(--paper); color: var(--ink); }
+  input[type=range] { width: 70px; accent-color: var(--accent); }
+  input[type=checkbox] { accent-color: var(--accent); }
+  .sep { width: 1px; height: 14px; background: var(--rule); }
+
+  /* 1. cycling words */
+  .w { cursor: pointer; user-select: none; padding: 2px 1px; border-bottom: 1px dotted transparent; transition: color .2s, opacity .2s; }
+  .w:hover { border-bottom-color: var(--rule); color: var(--ink); }
+  .w.val { color: var(--ink); }
+  .w.tog { opacity: .45; }
+  .w.tog.on { opacity: 1; color: var(--ink); }
+  .w.tog.on::before { content: '● '; color: var(--accent); font-size: 8px; vertical-align: 2px; }
+  .vol { letter-spacing: -1px; }
+  .w.flash { animation: pop .25s ease-out; }
+  @keyframes pop { 40% { transform: translateY(-2px); color: var(--accent); } }
+
+  /* 2. unfolding bar */
+  #b2 .more { display: grid; gap: 12px; justify-items: center; max-height: 0; overflow: hidden; opacity: 0;
+              transition: max-height .35s ease, opacity .3s, margin .35s; }
+  #b2:hover .more, #b2:focus-within .more { max-height: 120px; opacity: 1; margin-bottom: 14px; }
+  #b2 .grip { position: absolute; left: 50%; top: 4px; width: 34px; height: 3px; border-radius: 2px; background: var(--rule); transform: translateX(-50%); }
+  #b2 label { display: flex; gap: 7px; align-items: center; }
+  #b2 { padding-top: 24px; }
+
+  /* 3. icons */
+  .ic { position: relative; font: inherit; font-size: 16px; color: var(--faint); background: none; border: 0; cursor: pointer;
+        width: 30px; height: 30px; border-radius: 6px; display: inline-grid; place-items: center; opacity: .55; }
+  .ic:hover { opacity: 1; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+  .ic.on { opacity: 1; color: var(--accent); }
+  .ic[data-tip]:hover::after { content: attr(data-tip); position: absolute; bottom: 36px; left: 50%; transform: translateX(-50%);
+        white-space: nowrap; font-size: 11px; color: var(--paper); background: var(--ink); padding: 3px 7px; border-radius: 4px; }
+  .sw { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--rule); display: inline-block; }
+  .pop { position: absolute; bottom: 40px; left: 50%; transform: translateX(-50%); display: none; gap: 8px; padding: 10px;
+         background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.15); }
+  .pop.open { display: flex; }
+  .pop .sw { width: 22px; height: 22px; cursor: pointer; }
+  .pop .sw.cur { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .volwrap { display: inline-flex; align-items: center; gap: 4px; }
+
+  /* 4. command palette */
+  #pal { position: fixed; left: 50%; top: 22vh; transform: translateX(-50%); width: min(460px, calc(100vw - 32px));
+         background: var(--paper); color: var(--ink); border: 1px solid var(--rule); border-radius: 10px;
+         box-shadow: 0 24px 70px rgba(0,0,0,.28); display: none; z-index: 40; overflow: hidden; }
+  #pal.open { display: block; }
+  #pal input { all: unset; box-sizing: border-box; width: 100%; padding: 14px 18px; font-size: 16px; border-bottom: 1px solid var(--rule); }
+  #pal ul { list-style: none; margin: 0; padding: 6px 0; max-height: 300px; overflow: auto; }
+  #pal li { display: flex; justify-content: space-between; padding: 8px 18px; font-size: 14px; cursor: pointer; }
+  #pal li .g { color: var(--faint); font-size: 12px; }
+  #pal li.sel { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  #pal li .ok { color: var(--accent); }
+  kbd { font: inherit; font-size: 11px; border: 1px solid var(--rule); border-radius: 3px; padding: 0 5px; }
+</style>
+</head>
+<body>
+<div id="tabs">
+  <button data-v="1" class="on">1 · Mots qui défilent</button>
+  <button data-v="2">2 · Barre dépliable</button>
+  <button data-v="3">3 · Icônes</button>
+  <button data-v="4">4 · Palette ⌘K</button>
+</div>
+<div id="hint"></div>
+
+<div id="lamp"></div>
+<div id="page">
+  <span class="s">Il était une fois une machine à écrire. </span><span class="s">Elle dormait au grenier depuis trente ans, sous une bâche grise. </span><span class="s on">Un matin, quelqu'un souffla sur ses touches et elle se mit à <span class="r">chanter</span> doucement, <span class="x">sasn</span> sans s'arrêter<b class="caret"></b></span>
+</div>
+
+<!-- 1. cycling words -->
+<footer class="bar show" id="b1"><div class="row">
+  <span><b class="n">48</b> mots · objectif <span class="w val">100</span></span>
+  <span class="sep"></span>
+  <span class="w val" data-cycle="theme"></span>·<span class="w val" data-cycle="font"></span>·<span class="w val" data-cycle="kit"></span>
+  <span class="w val vol" data-cycle="vol"></span>
+  <span class="sep"></span>
+  <span class="w tog" data-tog="bell">ding</span><span class="w tog" data-tog="ribbon">rouge</span><span class="w tog" data-tog="noback">barré</span><span class="w tog" data-tog="blind">aveugle</span>
+  <span class="sep"></span>
+  <span class="w" data-cycle="sprint"></span>
+  <span class="w">＋ nouvelle</span><span class="w">notes</span><span class="w">↓ .txt</span><span class="w">⛶</span>
+</div></footer>
+
+<!-- 2. unfolding bar -->
+<footer class="bar" id="b2"><span class="grip"></span>
+  <div class="more">
+    <div class="row">
+      <label>thème <select data-sel="theme"></select></label>
+      <label>police <select data-sel="font"></select></label>
+      <label>son <select data-sel="kit"></select><input type="range" min="0" max="3" step="1" data-range="vol"></label>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" data-chk="bell"> sonnette de marge</label>
+      <label><input type="checkbox" data-chk="ribbon"> ruban rouge <kbd>⌘B</kbd></label>
+      <label><input type="checkbox" data-chk="noback"> sans retour arrière</label>
+      <label><input type="checkbox" data-chk="blind"> à l'aveugle</label>
+    </div>
+  </div>
+  <div class="row">
+    <span><b class="n">48</b> mots · objectif 100</span>
+    <label>sprint <select data-sel="sprint"></select></label>
+    <button class="btn">＋ nouvelle</button><button class="btn">notes</button><button class="btn">↓ .txt</button><button class="btn">⛶</button>
+  </div>
+</footer>
+
+<!-- 3. icons -->
+<footer class="bar" id="b3"><div class="row">
+  <span><b class="n">48</b> mots · objectif 100</span>
+  <span class="sep"></span>
+  <span style="position:relative"><button class="ic" id="swBtn" data-tip="thème"><span class="sw" id="swCur"></span></button><div class="pop" id="swPop"></div></span>
+  <button class="ic" data-cyc="font" data-tip="police">Aa</button>
+  <span class="volwrap"><button class="ic" data-cyc="kit" data-tip="son">♪</button><input type="range" min="0" max="3" step="1" data-range="vol"></span>
+  <span class="sep"></span>
+  <button class="ic" data-tog="bell" data-tip="sonnette de marge">🔔︎</button>
+  <button class="ic" data-tog="ribbon" data-tip="ruban rouge ⌘B">✒︎</button>
+  <button class="ic" data-tog="noback" data-tip="sans retour arrière"><s>a</s></button>
+  <button class="ic" data-tog="blind" data-tip="écriture à l'aveugle">◐</button>
+  <span class="sep"></span>
+  <button class="ic" data-cyc="sprint" data-tip="sprint">⏱</button>
+  <button class="ic" data-tip="nouvelle note">＋</button><button class="ic" data-tip="notes">☰</button><button class="ic" data-tip="exporter .txt">↓</button><button class="ic" data-tip="plein écran">⛶</button>
+</div></footer>
+
+<!-- 4. palette -->
+<footer class="bar" id="b4"><div class="row">
+  <span><b class="n">48</b> mots · objectif 100</span>
+  <span class="w" id="palSprint"></span>
+  <button class="btn">＋ nouvelle</button><button class="btn">notes</button><button class="btn">↓ .txt</button><button class="btn">⛶</button>
+  <button class="btn" id="palBtn"><kbd>⌘K</kbd> réglages</button>
+</div></footer>
+<div id="pal"><input placeholder="thème, police, son, mode…" aria-label="Commande"><ul></ul></div>
+
+<script>
+const THEMES = {
+  papier:   { name: 'Papier',    paper: '#fbfaf6', ink: '#1d1b18', faint: '#8b857a', accent: '#c8553d', rule: '#d8d3c8', lamp: 'rgba(255,196,110,.20)' },
+  lagune:   { name: 'Lagune',    paper: '#ffefd2', ink: '#1f3d3c', faint: '#4f8584', accent: '#6ab0af', rule: '#f5a89a', lamp: 'rgba(245,168,154,.28)' },
+  lin:      { name: 'Lin',       paper: '#f9f8f6', ink: '#2b2620', faint: '#9a8b78', accent: '#a88d6c', rule: '#d9cfc7', lamp: 'rgba(201,181,156,.24)' },
+  peche:    { name: 'Pêche',     paper: '#fffad3', ink: '#3b2a2a', faint: '#b08c80', accent: '#e88a8a', rule: '#ffccb8', lamp: 'rgba(255,190,150,.35)' },
+  cafenoir: { name: 'Café noir', paper: '#1f150c', ink: '#e1dcc9', faint: '#8f8370', accent: '#e1dcc9', rule: '#412d15', lamp: 'rgba(225,200,150,.07)', dark: true },
+  braise:   { name: 'Braise',    paper: '#280905', ink: '#f3d6c3', faint: '#a8705c', accent: '#e6501b', rule: '#740a03', lamp: 'rgba(230,80,27,.12)', dark: true },
+  ardoise:  { name: 'Ardoise',   paper: '#37353e', ink: '#d3dad9', faint: '#8e8a93', accent: '#c49a9a', rule: '#715a5a', lamp: 'rgba(211,218,217,.07)', dark: true },
+};
+const LISTS = {
+  theme: Object.keys(THEMES),
+  font: ['Courier Prime', 'Special Elite', 'Cutive Mono', 'IBM Plex Mono', 'Space Mono'],
+  kit: ['légère', 'lourde', 'mécanique'],
+  vol: [0, 1, 2, 3],
+  sprint: ['', '10', '15', '25', '45'],
+};
+const label = (k, v) => k === 'theme' ? THEMES[v].name.toLowerCase()
+  : k === 'font' ? v.toLowerCase() : k === 'vol' ? '▮'.repeat(v) + '▯'.repeat(3 - v)
+  : k === 'sprint' ? (v ? `sprint ${v} min` : 'sprint —') : v;
+const S = { theme: 'papier', font: 'Courier Prime', kit: 'légère', vol: 2, sprint: '', bell: true, ribbon: false, noback: false, blind: false };
+const $$ = s => document.querySelectorAll(s);
+
+function apply() {
+  const t = THEMES[S.theme], r = document.documentElement.style;
+  for (const v of ['paper', 'ink', 'faint', 'accent', 'rule', 'lamp']) r.setProperty('--' + v, t[v]);
+  r.setProperty('--ribbon', t.dark ? '#ff7a66' : '#b8322a');
+  r.setProperty('--font', `'${S.font}'`);
+  r.colorScheme = t.dark ? 'dark' : 'light';
+  for (const m of ['ribbon', 'noback', 'blind']) document.body.classList.toggle(m, S[m]);
+  // sync every variant's controls with the state
+  $$('[data-cycle]').forEach(e => e.textContent = label(e.dataset.cycle, S[e.dataset.cycle]));
+  $$('[data-tog]').forEach(e => e.classList.toggle('on', S[e.dataset.tog]));
+  $$('[data-sel]').forEach(e => e.value = S[e.dataset.sel]);
+  $$('[data-chk]').forEach(e => e.checked = S[e.dataset.chk]);
+  $$('[data-range]').forEach(e => e.value = S[e.dataset.range]);
+  $('swCur').style.background = t.paper; $('swCur').style.boxShadow = `inset 0 0 0 4px ${t.paper}, inset 0 0 0 9px ${t.accent}`;
+  $$('#swPop .sw').forEach(e => e.classList.toggle('cur', e.dataset.t === S.theme));
+  $$('[data-cyc]').forEach(e => e.dataset.tip = { font: 'police : ', kit: 'son : ', sprint: '' }[e.dataset.cyc] + label(e.dataset.cyc, S[e.dataset.cyc]));
+  $('palSprint').textContent = label('sprint', S.sprint);
+}
+const $ = id => document.getElementById(id);
+const cycle = (k, back) => { const L = LISTS[k], i = L.indexOf(S[k]); S[k] = L[(i + (back ? -1 : 1) + L.length) % L.length]; apply(); };
+
+// 1. words: click = next value, shift-click = previous
+$$('#b1 [data-cycle]').forEach(e => e.addEventListener('click', ev => { cycle(e.dataset.cycle, ev.shiftKey); e.classList.remove('flash'); void e.offsetWidth; e.classList.add('flash'); }));
+// toggles, everywhere
+$$('[data-tog]').forEach(e => e.addEventListener('click', () => { S[e.dataset.tog] = !S[e.dataset.tog]; apply(); }));
+// 2. native controls
+$$('[data-sel]').forEach(e => {
+  const k = e.dataset.sel;
+  e.innerHTML = LISTS[k].map(v => `<option value="${v}">${k === 'theme' ? THEMES[v].name : k === 'sprint' ? (v ? v + ' min' : '—') : v}</option>`).join('');
+  e.addEventListener('change', () => { S[k] = e.value; apply(); });
+});
+$$('[data-chk]').forEach(e => e.addEventListener('change', () => { S[e.dataset.chk] = e.checked; apply(); }));
+$$('[data-range]').forEach(e => e.addEventListener('input', () => { S.vol = +e.value; apply(); }));
+// 3. icons: swatch popover, cycling icons
+$('swPop').innerHTML = LISTS.theme.map(k => `<span class="sw" data-t="${k}" title="${THEMES[k].name}" style="background:${THEMES[k].paper};box-shadow:inset 0 0 0 7px ${THEMES[k].paper},inset 0 0 0 11px ${THEMES[k].accent}"></span>`).join('');
+$('swBtn').addEventListener('click', e => { e.stopPropagation(); $('swPop').classList.toggle('open'); });
+$$('#swPop .sw').forEach(e => e.addEventListener('click', () => { S.theme = e.dataset.t; apply(); }));
+document.addEventListener('click', e => { if (!$('swPop').contains(e.target)) $('swPop').classList.remove('open'); });
+$$('[data-cyc]').forEach(e => e.addEventListener('click', ev => { cycle(e.dataset.cyc, ev.shiftKey); }));
+
+// 4. palette
+const CMDS = () => [
+  ...LISTS.theme.map(k => ({ t: THEMES[k].name, g: 'thème', on: S.theme === k, run: () => S.theme = k })),
+  ...LISTS.font.map(f => ({ t: f, g: 'police', on: S.font === f, run: () => S.font = f })),
+  ...LISTS.kit.map(k => ({ t: 'son ' + k, g: 'son', on: S.kit === k, run: () => S.kit = k })),
+  ...[['bell', 'sonnette de marge'], ['ribbon', 'ruban rouge'], ['noback', 'sans retour arrière'], ['blind', "écriture à l'aveugle"]]
+    .map(([k, t]) => ({ t, g: 'mode', on: S[k], run: () => S[k] = !S[k] })),
+  ...LISTS.sprint.filter(Boolean).map(v => ({ t: `sprint ${v} min`, g: 'sprint', on: S.sprint === v, run: () => S.sprint = v })),
+  ...LISTS.vol.map(v => ({ t: 'volume ' + label('vol', v), g: 'son', on: S.vol === v, run: () => S.vol = v })),
+];
+const norm = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+let sel = 0, shown = [];
+const pal = $('pal'), pin = pal.querySelector('input'), pul = pal.querySelector('ul');
+function drawPal() {
+  const q = norm(pin.value);
+  shown = CMDS().filter(c => norm(c.t + ' ' + c.g).includes(q));
+  sel = Math.min(sel, Math.max(0, shown.length - 1));
+  pul.innerHTML = shown.map((c, i) => `<li class="${i === sel ? 'sel' : ''}" data-i="${i}"><span>${c.on ? '<span class="ok">✓ </span>' : ''}${c.t}</span><span class="g">${c.g}</span></li>`).join('');
+  pul.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
+}
+const openPal = () => { pal.classList.add('open'); pin.value = ''; sel = 0; drawPal(); pin.focus(); };
+const runSel = () => { shown[sel]?.run(); apply(); drawPal(); };
+$('palBtn').addEventListener('click', openPal);
+pin.addEventListener('input', () => { sel = 0; drawPal(); });
+pin.addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, shown.length - 1); drawPal(); e.preventDefault(); }
+  if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); drawPal(); e.preventDefault(); }
+  if (e.key === 'Enter') { runSel(); if (shown[sel]?.g !== 'mode') pal.classList.remove('open'); } // modes stay open to flip several
+  if (e.key === 'Escape') pal.classList.remove('open');
+});
+pul.addEventListener('click', e => { const li = e.target.closest('li'); if (li) { sel = +li.dataset.i; runSel(); } });
+addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && cur === '4') { e.preventDefault(); pal.classList.contains('open') ? pal.classList.remove('open') : openPal(); }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); S.ribbon = !S.ribbon; apply(); }
+});
+
+// variant tabs
+const HINTS = {
+  1: "Clic sur un mot = valeur suivante (Maj+clic = précédente). Les modes s'allument d'un clic. Une seule ligne, aucun menu.",
+  2: 'Survole la barre du bas : une seconde rangée glisse avec tous les réglages, et se replie quand tu pars.',
+  3: 'Tout en icônes. Survol = nom. La pastille ouvre les thèmes, Aa et ♪ défilent au clic, les modes s’allument.',
+  4: 'Aucun réglage à l’écran : ⌘K (ou le bouton) ouvre la palette. Tape « braise », « aveugle »… puis Entrée.',
+};
+let cur = '1';
+$$('#tabs button').forEach(b => b.addEventListener('click', () => {
+  cur = b.dataset.v;
+  $$('#tabs button').forEach(x => x.classList.toggle('on', x === b));
+  $$('.bar').forEach(x => x.classList.toggle('show', x.id === 'b' + cur));
+  pal.classList.remove('open');
+  $('hint').textContent = HINTS[cur];
+}));
+$('hint').textContent = HINTS[1];
+apply();
+</script>
+</body>
+</html>

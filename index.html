@@ -1,0 +1,959 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tapuscrit</title>
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Special+Elite&family=Cutive+Mono&family=IBM+Plex+Mono:ital@0;1&family=Space+Mono:ital@0;1&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #fbfaf6;
+    --ink: #1d1b18;
+    --faint: #8b857a;
+    --accent: #c8553d;
+    --lamp: rgba(255, 196, 110, .20);
+    --rule: #d8d3c8;
+    --line: 0.6; /* where the typing line sits, fraction of viewport height */
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Courier Prime', ui-monospace, Menlo, monospace;
+  }
+  /* faint paper grain, inline SVG so there are no asset files; it sits above the fades so they don't band */
+  body::after {
+    content: ''; position: fixed; inset: 0; pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  #paper { position: fixed; inset: 0; cursor: text; }
+
+  /* warm light band behind the typing line */
+  #lamp {
+    position: fixed; left: 0; right: 0; top: calc(var(--line) * 100vh); height: 7em;
+    transform: translateY(-50%); pointer-events: none;
+    background: radial-gradient(ellipse 55% 50% at 50% 50%, var(--lamp), transparent 72%);
+    transition: opacity .4s;
+  }
+  #lamp.flash { animation: flash .22s ease-out; }
+  @keyframes flash { 0% { opacity: 1.6; filter: brightness(1.15); } 100% { opacity: 1; } }
+  /* after 10 s without typing the band beats softly, lub-dub, ~55 bpm; any key stops it */
+  #lamp.idle { animation: heartbeat 1.1s ease-in-out infinite; }
+  @keyframes heartbeat {
+    0%, 55%, 100% { filter: none; transform: translateY(-50%); }
+    12% { filter: saturate(1.7) brightness(1.06); transform: translateY(-50%) scale(1.03, 1.14); }
+    24% { filter: none; transform: translateY(-50%); }
+    36% { filter: saturate(1.35) brightness(1.03); transform: translateY(-50%) scale(1.015, 1.07); }
+  }
+  @media (prefers-reduced-motion: reduce) { #lamp.idle { animation: none; } }
+
+  #page {
+    position: absolute; top: 0; left: 50%;
+    font-family: var(--font, inherit);
+    width: min(62ch, calc(100vw - 32px));
+    font-size: var(--size, clamp(17px, 2.1vw, 22px));
+    line-height: 1.8;
+    white-space: pre-wrap;
+    tab-size: 4;
+    unicode-bidi: plaintext; /* each paragraph takes the direction of its first letter (Arabic → right to left) */
+    text-align: start;
+    transform: translate(-50%, 60vh);
+    transition: transform .2s cubic-bezier(.3, .7, .3, 1);
+    padding-bottom: 50vh;
+  }
+
+  /* sentences: everything dim except the one holding the caret */
+  .s { opacity: .18; filter: blur(.35px); transition: opacity .6s ease, filter .6s ease; }
+  .s.on { opacity: 1; filter: none; }
+  .w { white-space: nowrap; }
+
+  #page i { font-style: normal; display: inline-block; }
+  #page u { text-decoration: none; }
+  /* right-to-left scripts: inline (no per-letter transform), so the browser keeps Arabic letters joined */
+  #page i.a { display: inline; animation: none; }
+  /* ink jitter: each char picks one of 8 by a hash of its index, so it never flickers */
+  .j0 { transform: rotate(-1deg) translateY(.5px); }
+  .j1 { transform: rotate(.8deg); }
+  .j2 { transform: translateY(-.7px); opacity: .84; }
+  .j3 { }
+  .j4 { transform: rotate(-.5deg) translateY(-.3px); opacity: .92; }
+  .j5 { transform: rotate(1.2deg) translateY(.7px); }
+  .j6 { opacity: .8; }
+  .j7 { transform: rotate(-1.3deg); text-shadow: 0 0 .4px var(--ink); }
+
+  /* the strike: the typebar slams the letter onto the paper */
+  #page i.k { animation: strike .17s cubic-bezier(.2, .9, .3, 1.25); }
+  @keyframes strike {
+    0%   { transform: translateY(-.35em) scale(1.4); opacity: 0; filter: blur(2px); }
+    55%  { transform: translateY(.05em) scale(.94); opacity: 1; filter: none; text-shadow: 0 0 1.5px var(--ink); }
+    100% { }
+  }
+
+  .caret {
+    display: inline-block; width: 2px; margin: 0 -1px; height: 1.15em;
+    vertical-align: -.22em; background: var(--accent);
+    animation: blink 1.1s steps(1) infinite;
+  }
+  body.typing .caret { animation: none; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* marks: red half of the ribbon, struck letters ("no backspace" mode) */
+  #page i.r { color: var(--ribbon); }
+  #page i.x { text-decoration: line-through; text-decoration-thickness: .1em; opacity: .45; }
+  body.ribbon .caret { background: var(--ribbon); }
+  #ink { display: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ribbon); margin-left: 8px; vertical-align: 1px; }
+  body.ribbon #ink { display: inline-block; }
+  /* blind writing: only the sentence being typed is visible */
+  body.blind .s:not(.on) { opacity: 0; }
+  .ph { position: absolute; margin-inline-start: 1ch; color: var(--faint); opacity: .6; white-space: nowrap; font-style: italic; }
+
+  /* fades: paper eats the text above and below the line */
+  .fade { position: fixed; left: 0; right: 0; pointer-events: none; }
+  #fadeTop { top: 0; height: 38vh; background: linear-gradient(var(--paper) 15%, transparent); }
+  #fadeBot { bottom: 0; height: 30vh; background: linear-gradient(transparent, var(--paper) 70%); }
+
+  #ta {
+    position: fixed; top: 60vh; left: 50%; width: 1px; height: 1px;
+    opacity: 0; border: 0; padding: 0; resize: none; font-size: 16px; /* 16px: no iOS zoom */
+  }
+
+  #bar {
+    position: fixed; left: 0; right: 0; bottom: 0; padding: 24px 16px 18px;
+    font-size: 13px; color: var(--faint); letter-spacing: .04em;
+  }
+  #bar .row { display: flex; justify-content: center; align-items: center; gap: 10px 20px; flex-wrap: wrap; }
+  /* the settings rows unfold when the bar is hovered (or focused, for touch) and fold away while typing */
+  #bar .more {
+    display: grid; gap: 12px; max-height: 0; overflow: hidden; opacity: 0;
+    transition: max-height .35s ease, opacity .3s, margin .35s;
+  }
+  #bar:hover .more, #bar:focus-within .more { max-height: 160px; opacity: 1; margin-bottom: 14px; }
+  body.typing #bar .more { max-height: 0; opacity: 0; margin-bottom: 0; }
+  #bar .grip {
+    position: absolute; left: 50%; top: 9px; width: 34px; height: 3px; border-radius: 2px;
+    background: var(--rule); transform: translateX(-50%); transition: opacity .6s; outline: none;
+  }
+  body.typing #bar .grip { opacity: 0; }
+  #bar input[type=checkbox] { accent-color: var(--accent); width: 14px; height: 14px; margin: 0; }
+  #bar .ctl { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 18px; align-items: center; transition: opacity .6s; }
+  #bar label, #bar button { white-space: nowrap; }
+  body.typing #bar .ctl { opacity: 0; pointer-events: none; }
+  body.typing #count { opacity: .45; }
+  #count { transition: opacity .6s, color .4s; font-variant-numeric: tabular-nums; }
+  #n { display: inline-block; color: var(--ink); font-weight: 700; }
+  #n.bump { animation: bump .25s ease-out; }
+  @keyframes bump { 40% { transform: translateY(-3px) scale(1.25); color: var(--accent); } }
+  body.done #count { color: var(--accent); opacity: 1; text-shadow: 0 0 12px color-mix(in srgb, var(--accent) 40%, transparent); }
+  body.done #n { color: var(--accent); }
+
+  #bar label { display: flex; gap: 8px; align-items: center; }
+  #bar input[type=number] {
+    width: 5ch; font: inherit; color: var(--ink); background: transparent;
+    border: 0; border-bottom: 1px solid var(--rule); text-align: center; padding: 2px 0;
+  }
+  #bar input[type=number]:focus { outline: none; border-color: var(--accent); }
+  #bar input[type=range] { width: 70px; accent-color: var(--accent); }
+  #bar select {
+    font: inherit; color: var(--ink); background: transparent; cursor: pointer;
+    border: 0; border-bottom: 1px solid var(--rule); padding: 2px 0;
+  }
+  #bar select:focus { outline: none; border-color: var(--accent); }
+  #bar option { background: var(--paper); color: var(--ink); }
+  #bar button {
+    font: inherit; font-size: 16px; color: var(--faint); background: none;
+    border: 1px solid var(--rule); border-radius: 4px; padding: 2px 8px; cursor: pointer;
+  }
+  #bar button:hover, #bar button:focus-visible { color: var(--ink); border-color: var(--ink); }
+  #bar button.t { font-size: 13px; padding: 4px 10px; }
+
+  /* notes panel: native <dialog>, painted with the theme tokens */
+  dialog {
+    width: min(560px, calc(100vw - 32px)); max-height: 72vh; padding: 0;
+    border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink);
+    font-family: inherit; box-shadow: 0 24px 70px rgba(0, 0, 0, .28);
+  }
+  dialog::backdrop { background: rgba(0, 0, 0, .25); backdrop-filter: blur(2px); }
+  dialog header { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--rule); }
+  dialog h2 { margin: 0; font-size: 13px; font-weight: 400; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+  dialog button {
+    font: inherit; font-size: 12px; color: var(--faint); background: none; cursor: pointer;
+    border: 1px solid var(--rule); border-radius: 4px; padding: 3px 8px;
+  }
+  dialog button:hover, dialog button:focus-visible { color: var(--ink); border-color: var(--ink); }
+  #list { list-style: none; margin: 0; padding: 6px 0; overflow: auto; max-height: calc(72vh - 56px); }
+  #list li {
+    display: grid; grid-template-columns: 1fr auto; gap: 3px 14px; padding: 10px 18px 10px 15px;
+    border-left: 3px solid transparent; cursor: pointer;
+  }
+  #list li:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+  #list li.cur { border-left-color: var(--accent); }
+  #list .title {
+    font: inherit; font-size: 16px; font-weight: 700; color: var(--ink); background: transparent;
+    border: 0; border-bottom: 1px dashed transparent; padding: 0; min-width: 0;
+  }
+  #list .title::placeholder { color: var(--ink); opacity: .9; }
+  #list .title:hover, #list .title:focus { outline: none; border-bottom-color: var(--rule); }
+  #list .meta, #list .peek { font-size: 12px; color: var(--faint); }
+  #list .peek { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #list .del { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+  #list .del.arm { color: var(--accent); border-color: var(--accent); }
+
+  kbd { font: inherit; font-size: 11px; border: 1px solid var(--rule); border-radius: 3px; padding: 0 5px; margin-left: auto; }
+  #streak { font-size: 12px; color: var(--faint); margin-left: auto; margin-right: 14px; }
+
+  #sprintbar {
+    position: fixed; left: 0; top: 0; height: 2px; width: 0; opacity: .55;
+    background: var(--accent); transition: width 1s linear;
+  }
+  #progress {
+    position: fixed; left: 0; bottom: 0; height: 2px; width: 0;
+    background: var(--accent); transition: width .4s ease, opacity .4s;
+  }
+</style>
+</head>
+<body class="empty">
+<div id="paper" aria-hidden="true">
+  <div id="lamp"></div>
+  <div id="page"></div>
+  <div class="fade" id="fadeTop"></div>
+  <div class="fade" id="fadeBot"></div>
+</div>
+<textarea id="ta" aria-label="Texte" data-i18n-aria="textAria" spellcheck="false" autocapitalize="sentences" wrap="off"></textarea>
+
+<footer id="bar">
+  <span class="grip" tabindex="0" aria-label="Réglages" data-i18n-aria="settingsAria"></span>
+  <div class="more"><!-- unfolds on hover (or focus, for touch): settings without a separate menu -->
+    <div class="row">
+      <label><span data-i18n="lang">langue</span> <select id="lang"></select></label>
+      <label><span data-i18n="theme">thème</span> <select id="theme"></select></label>
+      <label><span data-i18n="font">police</span> <select id="font">
+        <option value="Courier Prime">Courier Prime</option>
+        <option value="Special Elite">Special Elite</option>
+        <option value="Cutive Mono">Cutive Mono</option>
+        <option value="IBM Plex Mono">IBM Plex Mono</option>
+        <option value="Space Mono">Space Mono</option>
+      </select></label>
+      <label><span data-i18n="size">taille</span> <select id="size">
+        <option value="s" data-i18n="sizeS">petite</option>
+        <option value="m" selected data-i18n="sizeM">moyenne</option>
+        <option value="l" data-i18n="sizeL">grande</option>
+      </select></label>
+      <label><span data-i18n="sound">son</span> <select id="kit">
+        <option value="lourde" data-i18n="kitLourde">lourde</option>
+        <option value="legere" selected data-i18n="kitLegere">légère</option>
+        <option value="mecanique" data-i18n="kitMeca">mécanique</option>
+      </select>
+      <input id="vol" type="range" min="0" max="1" step="0.01" aria-label="Volume" title="Volume" data-i18n-aria="volume" data-i18n-title="volume"></label>
+    </div>
+    <div class="row">
+      <label data-i18n-title="bellTip"><input type="checkbox" id="optBell" checked> <span data-i18n="bell">sonnette de marge</span></label>
+      <label title="⌘B : encre rouge jusqu’à la fin de la phrase. Sur une sélection : la passe en rouge, ou la remet en noir"><input type="checkbox" id="optRibbon"> <span data-i18n="ribbon">ruban rouge</span> <kbd dir="ltr">⌘B</kbd></label>
+      <label data-i18n-title="noBackTip"><input type="checkbox" id="optNoBack"> <span data-i18n="noBack">sans retour arrière</span></label>
+      <label data-i18n-title="blindTip"><input type="checkbox" id="optBlind"> <span data-i18n="blind">à l'aveugle</span></label>
+    </div>
+  </div>
+  <div class="row">
+    <span id="count"><b id="n">0</b> <span id="wl">mots</span><span id="of"></span><i id="ink" data-i18n-title="inkTip"></i><span id="clock"></span></span>
+    <span class="ctl">
+      <label><span data-i18n="goal">objectif</span> <input id="goal" type="number" min="0" step="50" placeholder="—"></label>
+      <label><span data-i18n="sprint">sprint</span> <select id="sprint">
+        <option value="">—</option><option value="10">10 min</option><option value="15">15 min</option>
+        <option value="25">25 min</option><option value="45">45 min</option>
+      </select></label>
+      <button id="new" class="t" data-i18n="newNote" data-i18n-title="newTip">＋ nouvelle</button>
+      <button id="open" class="t" data-i18n="notes" data-i18n-title="notesTip">notes</button>
+      <button id="export" class="t" dir="ltr" data-i18n-title="exportTip">↓ .txt</button>
+      <button id="fs" data-i18n-title="fullscreen" data-i18n-aria="fullscreen">⛶</button>
+    </span>
+  </div>
+</footer>
+<dialog id="notes" data-i18n-aria="notesTitle">
+  <header><h2 data-i18n="notesTitle">Notes</h2><span id="streak"></span><button class="x" data-i18n-aria="close">✕</button></header>
+  <ul id="list"></ul>
+</dialog>
+<div id="progress"></div>
+<div id="sprintbar"></div>
+
+<script src="i18n.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const ta = $('ta'), page = $('page'), lamp = $('lamp');
+const LINE = 0.6;
+
+// ---------- text logic ----------
+// words via Intl.Segmenter, which also splits CJK text (no spaces there); regex fallback for old browsers
+let segmenter, segLang;
+function wordCount(t) {
+  if (!Intl.Segmenter) return (t.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || []).length;
+  if (segLang !== LANG) { segmenter = new Intl.Segmenter(LANG, { granularity: 'word' }); segLang = LANG; }
+  let n = 0; for (const w of segmenter.segment(t)) if (w.isWordLike) n++;
+  return n;
+}
+const CJK = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u;     // breakable between any two characters
+const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;     // Hebrew, Arabic: right to left, joined letters
+// direction of the paragraph holding index i: its first letter decides (like unicode-bidi: plaintext)
+function rtlAt(i) {
+  const t = ta.value, s = t.lastIndexOf('\n', i - 1) + 1, e = t.indexOf('\n', s);
+  const m = t.slice(s, e < 0 ? undefined : e).match(/\p{L}/u);
+  return m ? RTL.test(m[0]) : document.documentElement.dir === 'rtl';
+}
+
+// [start, end) ranges. A sentence ends after .!?… (+ closing quotes) followed by whitespace,
+// or at a newline. The last range is always present (maybe empty) so the caret has a home.
+function sentences(t) {
+  const out = [], re = /[.!?…؟]+["'»”’)\]]*(?:[ \t]+|(?=\n))|[。！？]+[」』）”’]*|\n/g;
+  let s = 0, m;
+  while ((m = re.exec(t))) {
+    const e = m.index + m[0].length;
+    if (e > s) { out.push([s, e]); s = e; }
+  }
+  out.push([s, t.length]);
+  return out;
+}
+// latest sentence starting at or before the caret
+const activeIndex = (ss, c) => { let a = 0; ss.forEach(([s], i) => { if (s <= c) a = i; }); return a; };
+
+// self-checks, they run on load
+console.assert(wordCount('Hello world.  Foo') === 3);
+console.assert(wordCount("aujourd'hui, c’est 2026 !") === 3);
+console.assert(JSON.stringify(sentences('Un. Deux? Trois')) === '[[0,4],[4,10],[10,15]]');
+console.assert(JSON.stringify(sentences('Pi vaut 3.14 ok.')) === '[[0,16]]'); // the last sentence stays lit until the space after it
+console.assert(JSON.stringify(sentences('A\nB')) === '[[0,2],[2,3]]');
+console.assert(JSON.stringify(sentences('你好。我很好')) === '[[0,3],[3,6]]', 'CJK full stop ends a sentence');
+console.assert(wordCount('我爱写作') > 1 && wordCount('こんにちは世界') >= 2, 'CJK words are counted');
+console.assert(activeIndex(sentences('Un. Deux'), 4) === 1 && activeIndex(sentences('Un. Deux'), 2) === 0);
+
+// ---------- marks: red ribbon ('r') and struck letters ('x') ----------
+// Stored as [s, e) ranges on the note, not in the text, so the text stays plain. Each edit is
+// diffed (common prefix + suffix) and the ranges are shifted, which covers typing, paste and undo alike.
+function diff(a, b) { // → [start, deleted, inserted]
+  const m = Math.min(a.length, b.length);
+  let p = 0; while (p < m && a[p] === b[p]) p++;
+  let s = 0; while (s < m - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+  return [p, a.length - p - s, b.length - p - s];
+}
+function shiftMarks(marks, p, del, ins) {
+  const end = p + del, d = ins - del, out = [];
+  for (const m of marks) {
+    // typed strictly inside a range: split it, the new text stays out (red gets re-added if the ribbon is on)
+    if (ins && m.s < p && m.e > end) { out.push({ t: m.t, s: m.s, e: p }, { t: m.t, s: p + ins, e: m.e + d }); continue; }
+    const s = m.s < p ? m.s : m.s >= end ? m.s + d : p;
+    const e = m.e <= p ? m.e : m.e >= end ? m.e + d : p;
+    if (e > s) out.push({ t: m.t, s, e });
+  }
+  return out;
+}
+function addMark(marks, t, s, e) { // merges with touching ranges of the same type
+  let m = { t, s, e };
+  const out = marks.filter(o => {
+    if (o.t !== t || o.e < m.s || o.s > m.e) return true;
+    m = { t, s: Math.min(o.s, m.s), e: Math.max(o.e, m.e) }; return false;
+  });
+  return [...out, m];
+}
+function removeMark(marks, t, s, e) { // cuts [s, e) out of every range of that type
+  const out = [];
+  for (const m of marks) {
+    if (m.t !== t || m.e <= s || m.s >= e) { out.push(m); continue; }
+    if (m.s < s) out.push({ t, s: m.s, e: s });
+    if (m.e > e) out.push({ t, s: e, e: m.e });
+  }
+  return out;
+}
+function cleanText(t, marks) { // the text without its struck letters
+  if (!marks?.some(m => m.t === 'x')) return t;
+  const keep = new Uint8Array(t.length).fill(1);
+  for (const m of marks) if (m.t === 'x') keep.fill(0, m.s, m.e);
+  let out = ''; for (let i = 0; i < t.length; i++) if (keep[i]) out += t[i];
+  return out;
+}
+{
+  const J = x => JSON.stringify(x.map(m => [m.s, m.e]));
+  const R = [{ t: 'r', s: 2, e: 5 }];
+  console.assert(J(shiftMarks(R, 0, 0, 3)) === '[[5,8]]', 'insert before');
+  console.assert(J(shiftMarks(R, 5, 0, 2)) === '[[2,5]]', 'insert right after: not included');
+  console.assert(J(shiftMarks(R, 2, 0, 1)) === '[[3,6]]', 'insert right before: pushed');
+  console.assert(J(shiftMarks(R, 3, 0, 1)) === '[[2,3],[4,6]]', 'insert inside: split');
+  console.assert(J(shiftMarks(R, 1, 3, 0)) === '[[1,2]]', 'delete across start');
+  console.assert(J(shiftMarks(R, 0, 9, 0)) === '[]', 'delete all');
+  console.assert(J(addMark(R, 'r', 5, 6)) === '[[2,6]]', 'touching merges');
+  console.assert(J(removeMark(R, 'r', 3, 4)) === '[[2,3],[4,5]]', 'remove middle splits');
+  console.assert(J(removeMark(R, 'r', 0, 9)) === '[]', 'remove all');
+  console.assert(wordCount(cleanText('un chta chat', [{ t: 'x', s: 3, e: 8 }])) === 2, 'struck words do not count');
+}
+
+// ---------- render ----------
+const hash = g => Math.imul(g + 1, 2654435761) >>> 29; // top 3 bits → 0..7
+const esc = ch => ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '&' ? '&amp;' : ch;
+let strike = -1, manual = 0, base = 0, queued = false, flags = new Uint8Array(0); // flags: bit 1 red, bit 2 struck
+
+function html(t, s, e, cp) {
+  let out = '', word = false;
+  for (let g = s; g <= e; g++) {
+    const ch = t[g], ws = g < e && /\s/.test(ch), cjk = g < e && CJK.test(ch);
+    if (cjk && word) { out += '</span>'; word = false; } // each CJK character is its own unit
+    // open the word before the caret, so a caret at a wrapped line start sits with its word, not at the end of the line above
+    if (g < e && !ws && !word) { out += '<span class="w">'; word = true; }
+    if (g === cp) out += '<b class="caret"></b>' + (t ? '' : `<span class="ph">${tr('placeholder')}</span>`);
+    if (g === e) break;
+    // whitespace gets a plain inline <u> (not inline-block) so lines still wrap, and up/down can aim at it
+    if (ws) { if (word) { out += '</span>'; word = false; } out += `<u data-i="${g}">${ch}</u>`; continue; }
+    const f = flags[g];
+    const look = RTL.test(ch) ? 'a' : `j${hash(g)}${g === strike ? ' k' : ''}`;
+    out += `<i class="${look}${f & 1 ? ' r' : ''}${f & 2 ? ' x' : ''}" data-i="${g}">${esc(ch)}</i>`;
+    if (cjk) { out += '</span>'; word = false; }
+  }
+  return word ? out + '</span>' : out;
+}
+
+// ponytail: each sentence is its own node, and only the changed ones are rewritten. That keeps
+// long texts fast and lets the dimming fade. A middle insert rewrites everything after it, fine.
+function render() {
+  queued = false;
+  const t = ta.value, c = ta.selectionEnd, ss = sentences(t), a = activeIndex(ss, c), marks = cur?.marks || [];
+  flags = new Uint8Array(t.length);
+  for (const m of marks) for (let i = m.s; i < Math.min(m.e, t.length); i++) flags[i] |= m.t === 'r' ? 1 : 2;
+  ss.forEach(([s, e], i) => {
+    let n = page.children[i];
+    if (!n) { n = document.createElement('span'); n.className = 's'; page.append(n); }
+    const on = i === a, k = s + '|' + t.slice(s, e) + (on ? '|' + c + '|' + strike : '') + (marks.length ? '|' + flags.subarray(s, e).join('') : '');
+    if (n._k !== k) { n._k = k; n.innerHTML = html(t, s, e, on ? c : -1); }
+    n.classList.toggle('on', on);
+  });
+  while (page.children.length > ss.length) page.lastChild.remove();
+  document.body.classList.toggle('empty', !t);
+  base = innerHeight * LINE - caretY();
+  place();
+}
+// caret centre measured from the page top. Not offsetTop: while a sentence's blur filter is still
+// fading out, Chrome treats that sentence as the offsetParent, and offsetTop comes back as ~0.
+function caretY() {
+  const c = page.querySelector('.caret').getBoundingClientRect();
+  return c.top + c.height / 2 - page.getBoundingClientRect().top;
+}
+const place = () => page.style.transform = `translate(-50%, ${base + manual}px)`;
+const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(render); } };
+
+// ---------- sound: synthesized, no samples ----------
+let ac, master, noiseBuf, vol = 0.5;
+function audio() {
+  if (!ac) {
+    ac = new AudioContext();
+    master = ac.createGain(); master.gain.value = vol * vol; master.connect(ac.destination);
+    noiseBuf = ac.createBuffer(1, ac.sampleRate / 2, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  if (ac.state === 'suspended') ac.resume();
+  return ac.currentTime;
+}
+function noise(t, dur, freq, q, gain) {
+  const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+  g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  src.connect(f).connect(g).connect(master); src.start(t, Math.random() * .4); src.stop(t + dur);
+}
+function tone(t, freq, dur, gain, endFreq, type = 'sine') {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (endFreq) o.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + .003);
+  g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g).connect(master); o.start(t); o.stop(t + dur + .02);
+}
+const rnd = (k = .16) => 1 + (Math.random() - .5) * k;
+// three machines. f scales the carriage-return pitch.
+const KITS = {
+  lourde: { // big office machine: low body, long felt thump
+    f: .7,
+    key(t, r)   { noise(t, .045, 1500 * r, 1, .8); noise(t + .005, .13, 430 * r, .7, .9); tone(t, 88 * r, .17, 1, 36); },
+    space(t, r) { noise(t, .08, 380 * r, .6, .8); tone(t, 68 * r, .22, 1, 30); },
+    back(t, r)  { noise(t, .04, 900 * r, 1, .5); tone(t, 130 * r, .08, .4, 60); },
+  },
+  legere: { // portable: short, bright tick, almost no body
+    f: 1.3,
+    key(t, r)   { noise(t, .018, 4200 * r, 1.6, .7); noise(t + .002, .03, 1800 * r, 1.2, .25); tone(t, 260 * r, .035, .2, 140); },
+    space(t, r) { noise(t, .03, 1600 * r, 1, .45); tone(t, 160 * r, .05, .25, 90); },
+    back(t, r)  { noise(t, .015, 3200 * r, 1.4, .3); },
+  },
+  mecanique: { // the key press, then the typebar strike with a metal ring, then the escapement tick
+    f: 1,
+    key(t, r) {
+      noise(t, .012, 5000 * r, 3, .45);
+      noise(t + .014, .035, 2400 * r, 2, .9); tone(t + .014, 120 * r, .06, .5, 60);
+      tone(t + .014, 2650 * r, .09, .05, 0, 'triangle'); tone(t + .014, 3970 * r, .05, .03, 0, 'triangle');
+      noise(t + .048, .01, 6000, 4, .3);
+    },
+    space(t, r) { noise(t, .02, 3000 * r, 2, .35); noise(t + .03, .03, 1200 * r, 1, .5); tone(t + .03, 100 * r, .08, .5, 50); noise(t + .06, .01, 6000, 4, .3); },
+    back(t, r)  { noise(t, .015, 3500 * r, 3, .4); noise(t + .022, .01, 5200, 4, .3); },
+  },
+};
+let kit = KITS.legere;
+const sfx = {
+  key()   { kit.key(audio(), rnd()); },
+  space() { kit.space(audio(), rnd()); },
+  back()  { kit.back(audio(), rnd()); },
+  bell(t = audio(), g = 1) { tone(t, 2093, 1.3, .22 * g); tone(t, 2093 * 2.76, .5, .06 * g); tone(t, 2093 * 5.4, .2, .03 * g); },
+  enter() {
+    const t = audio(), f = kit.f;
+    sfx.bell(t);
+    for (let i = 0; i < 11; i++) noise(t + .05 + i * .028, .014, 3200 * f * rnd(.1), 5, .3 - i * .02); // carriage ratchet
+    noise(t + .38, .07, 850 * f, .8, .7); tone(t + .38, 110 * f, .14, .7, 48 * f);                     // carriage hits the stop
+  },
+};
+
+// ---------- up/down by displayed line ----------
+// the real textarea is 1px wide, so its own up/down follows its own wrapping, not the page.
+// Walk the chars next to the caret and pick the one on the next/previous line closest to wantX.
+let wantX = null;
+function vertical(dir) {
+  const caret = page.querySelector('.caret').getBoundingClientRect();
+  const lh = parseFloat(getComputedStyle(page).lineHeight), cy = caret.top + caret.height / 2, ty = cy + dir * lh;
+  if (wantX == null) wantX = caret.left;
+  const L = page.querySelectorAll('[data-i]'), c = ta.selectionEnd;
+  let k = 0; while (k < L.length && +L[k].dataset.i < c) k++;   // L[k] = first char at/after caret
+  let best = null, bestD = Infinity;
+  for (let j = dir < 0 ? k - 1 : k; j >= 0 && j < L.length; j += dir) {
+    const el = L[j], r = el.getBoundingClientRect(), y = r.top + r.height / 2;
+    if (dir * (y - ty) > lh / 2) break;        // overshot the target line
+    if (Math.abs(y - ty) > lh / 2) continue;   // still on the caret's line
+    const i = +el.dataset.i, nl = el.textContent === '\n';
+    const [before, after] = rtlAt(i) ? [r.right, r.left] : [r.left, r.right];
+    for (const [x, p] of nl ? [[before, i]] : [[before, i], [after, i + 1]]) {
+      const d = Math.abs(x - wantX); if (d < bestD) { bestD = d; best = p; }
+    }
+  }
+  const p = best ?? (dir < 0 ? 0 : ta.value.length);
+  ta.setSelectionRange(p, p); manual = 0; render();
+}
+// Home/End: same reason as up/down. Walk the chars sharing the caret's displayed line.
+function lineEdge(dir) {
+  const caret = page.querySelector('.caret').getBoundingClientRect();
+  const lh = parseFloat(getComputedStyle(page).lineHeight), cy = caret.top + caret.height / 2;
+  const L = page.querySelectorAll('[data-i]'), c = ta.selectionEnd;
+  let k = 0; while (k < L.length && +L[k].dataset.i < c) k++;
+  let p = c;
+  for (let j = dir < 0 ? k - 1 : k; j >= 0 && j < L.length; j += dir) {
+    const el = L[j], r = el.getBoundingClientRect();
+    if (Math.abs(r.top + r.height / 2 - cy) > lh / 2) break;
+    const i = +el.dataset.i;
+    if (dir > 0 && el.textContent === '\n') { p = i; break; } // stop before the line break
+    p = dir < 0 ? i : i + 1;
+  }
+  ta.setSelectionRange(p, p); manual = 0; render();
+}
+
+// ---------- input ----------
+// idle heartbeat: the light band starts beating after 10 s without a key, any key stops it
+let idleT;
+function wake() {
+  lamp.classList.remove('idle'); clearTimeout(idleT);
+  idleT = setTimeout(() => lamp.classList.add('idle'), 10000);
+}
+wake();
+ta.addEventListener('keydown', wake);
+
+ta.addEventListener('keydown', e => {
+  const [startKey, endKey] = rtlAt(ta.selectionEnd) ? ['ArrowRight', 'ArrowLeft'] : ['ArrowLeft', 'ArrowRight'];
+  const home = e.key === 'Home' || (e.metaKey && e.key === startKey);
+  if ((home || e.key === 'End' || (e.metaKey && e.key === endKey)) && !e.shiftKey && !e.ctrlKey) {
+    e.preventDefault(); wantX = null; lineEdge(home ? -1 : 1); return;
+  }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+    e.preventDefault();
+    ta.selectionStart !== ta.selectionEnd ? toggleRed(ta.selectionStart, ta.selectionEnd) : setRibbon(!ribbon);
+    return;
+  }
+  // Option + ←/→: previous / next note, looping. In an RTL interface "next" is on the left.
+  if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.preventDefault();
+    const slide = e.key === 'ArrowRight' ? 1 : -1;
+    flip(document.documentElement.dir === 'rtl' ? -slide : slide, slide);
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if ((e.key === 'Backspace' || e.key === 'Delete') && $('optNoBack').checked) {
+    e.preventDefault(); strikeOut(e.key === 'Backspace' ? -1 : 1); return;
+  }
+  if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey) {
+    e.preventDefault(); vertical(e.key === 'ArrowUp' ? -1 : 1); return;
+  }
+  // left/right by hand too: one press = exactly one character. Natively, some browsers spend a press
+  // switching the caret between "end of line" and "start of next line" at the same offset.
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.shiftKey) {
+    e.preventDefault(); wantX = null;
+    const a = ta.selectionStart, b = ta.selectionEnd, t = ta.value;
+    const d = (e.key === 'ArrowLeft' ? -1 : 1) * (rtlAt(b) ? -1 : 1); // right to left: ← moves forward
+    let p = a !== b ? (d < 0 ? a : b) : (d < 0 ? a : b) + d;  // with a selection, collapse to its edge
+    if (a === b && /[\uDC00-\uDFFF]/.test(t[p] || '')) p += d; // don't land inside an emoji (surrogate pair)
+    p = Math.max(0, Math.min(t.length, p));
+    ta.setSelectionRange(p, p); manual = 0; render(); return;
+  }
+  wantX = null;
+  if (e.key === 'Tab') { // a typewriter has a tab stop, so keep focus here
+    e.preventDefault(); ta.setRangeText('\t', ta.selectionStart, ta.selectionEnd, 'end');
+    ta.dispatchEvent(new Event('input'));
+  }
+  if (e.key === 'Enter') sfx.enter();
+  else if (e.key === 'Backspace' || e.key === 'Delete') sfx.back();
+  else if (e.key === ' ' || e.key === 'Tab') sfx.space();
+  else if (e.key.length === 1) sfx.key();
+  schedule(); // arrows/home/end move the caret after keydown
+});
+
+let lastWords = 0, saveT, prevText = '', ribbon = false, bellLine = null;
+ta.addEventListener('input', e => {
+  if (cur.marks.length || ribbon) { // move the marks with the edit, colour what the red ribbon just typed
+    const [p, del, ins] = diff(prevText, ta.value);
+    cur.marks = shiftMarks(cur.marks, p, del, ins);
+    if (ribbon && ins && !e.inputType.startsWith('history')) cur.marks = addMark(cur.marks, 'r', p, p + ins); // undo doesn't paint
+  }
+  // the ribbon is for a word or a sentence: it switches back to black when a new sentence starts
+  if (ribbon && e.inputType.startsWith('insert')) {
+    const c = ta.selectionEnd, ss = sentences(ta.value);
+    if (c > 0 && ss[activeIndex(ss, c)][0] === c) setRibbon(false);
+  }
+  prevText = ta.value;
+  strike = e.inputType === 'insertText' && e.data?.length === 1 ? ta.selectionStart - 1 : -1;
+  manual = 0;
+  document.body.classList.add('typing');
+  lamp.classList.remove('flash'); void lamp.offsetWidth; lamp.classList.add('flash');
+  render();
+  counter();
+  if (e.inputType === 'insertText' && $('optBell').checked) marginBell();
+  edited();
+});
+function edited() {
+  cur.updated = Date.now(); // only real edits move the "last edited" date, not caret moves
+  clearTimeout(saveT); saveT = setTimeout(save, 400);
+}
+
+// margin bell: like a real typewriter, a ding a few characters before the right margin, once per line
+function marginBell() {
+  const c = page.querySelector('.caret').getBoundingClientRect(), ch = page.querySelector('i');
+  const pr = page.getBoundingClientRect(), line = Math.round(caretY());
+  const left = rtlAt(ta.selectionEnd) ? c.left - pr.left : pr.right - c.right; // distance to the end of the line
+  if (ch && left < ch.getBoundingClientRect().width * 6 && line !== bellLine) { bellLine = line; sfx.bell(audio(), .4); }
+}
+
+// two-colour ribbon: what's typed while it's on is red
+function setRibbon(on) {
+  ribbon = on; $('optRibbon').checked = on;
+  document.body.classList.toggle('ribbon', on);
+}
+// Cmd+B on a selection: red if any of it is black, black if it's all red already
+function toggleRed(a, b) {
+  const t = ta.value;
+  let allRed = true;
+  for (let i = a; i < b; i++) if (!/\s/.test(t[i]) && !(flags[i] & 1)) { allRed = false; break; }
+  cur.marks = allRed ? removeMark(cur.marks, 'r', a, b) : addMark(cur.marks, 'r', a, b);
+  render(); edited();
+}
+
+// "no backspace": strike the nearest letter instead of erasing it; the caret stays, so repeated
+// presses strike backwards, like overtyping xxxx. A selection gets struck as a whole.
+function strikeOut(dir) {
+  const a = ta.selectionStart, b = ta.selectionEnd, t = ta.value;
+  if (a !== b) cur.marks = addMark(cur.marks, 'x', a, b);
+  else {
+    let j = dir < 0 ? a - 1 : a;
+    while (j >= 0 && j < t.length && (/\s/.test(t[j]) || flags[j] & 2)) j += dir;
+    if (j < 0 || j >= t.length) return;
+    cur.marks = addMark(cur.marks, 'x', j, j + 1);
+  }
+  sfx.back(); render(); counter(); edited();
+}
+['click', 'select', 'compositionend'].forEach(ev => ta.addEventListener(ev, schedule));
+
+// click on a letter puts the caret there (before or after it, by which half you hit)
+$('paper').addEventListener('mousedown', e => {
+  e.preventDefault();
+  const i = e.target.dataset?.i;
+  if (i != null) {
+    const p = +i + ((e.offsetX > e.target.offsetWidth / 2) !== rtlAt(+i)); // halves swap in RTL
+    ta.setSelectionRange(p, p); manual = 0;
+  }
+  ta.focus(); schedule();
+});
+// wheel reads back through the text; the next keystroke snaps back to the line
+addEventListener('wheel', e => {
+  if (document.querySelector('dialog[open]')) return; // scrolling a panel, not the page
+  const y = caretY();
+  manual = Math.max(-(page.offsetHeight - y) + innerHeight * .5, Math.min(y, manual - e.deltaY));
+  place();
+}, { passive: true });
+addEventListener('mousemove', () => document.body.classList.remove('typing'));
+addEventListener('resize', schedule);
+
+// ---------- counter & goal ----------
+const goalIn = $('goal'), volIn = $('vol'), nEl = $('n');
+function counter() {
+  const w = wordCount(cleanText(ta.value, cur.marks)), g = +goalIn.value || 0;
+  if (w > lastWords) { logDay(w - lastWords); if (sprint) sprint.words += w - lastWords; } // words written; deleting doesn't subtract
+  $('wl').textContent = tr('wordsNoun', w);
+  if (w !== lastWords) { nEl.textContent = w.toLocaleString(LANG); nEl.classList.remove('bump'); void nEl.offsetWidth; nEl.classList.add('bump'); }
+  $('of').textContent = g ? ` / ${g}` : '';
+  $('progress').style.width = g ? Math.min(100, w / g * 100) + '%' : '0';
+  const done = g > 0 && w >= g;
+  if (done && !document.body.classList.contains('done') && lastWords < w) { sfx.bell(); setTimeout(() => sfx.bell(), 180); }
+  document.body.classList.toggle('done', done);
+  lastWords = w;
+}
+goalIn.addEventListener('input', () => { cur.updated = Date.now(); counter(); save(); });
+
+// ---------- streak: words written per local day ----------
+const DAYS = 'typewriter-days';
+let days = {};
+try { days = JSON.parse(localStorage.getItem(DAYS)) || {}; } catch {}
+const dayKey = (d = new Date()) => d.toLocaleDateString('sv'); // 'sv' gives YYYY-MM-DD in local time
+function logDay(n) {
+  const k = dayKey(); days[k] = (days[k] || 0) + n;
+  try { localStorage.setItem(DAYS, JSON.stringify(days)); } catch {}
+}
+function streakText() {
+  const d = new Date(), today = days[dayKey(d)] || 0;
+  if (!today) d.setDate(d.getDate() - 1); // today not started yet: the streak still counts up to yesterday
+  let n = 0; while (days[dayKey(d)]) { n++; d.setDate(d.getDate() - 1); }
+  return (n ? tr('streak', n) + ' · ' : '') + tr('today', today);
+}
+
+// ---------- sprint ----------
+let sprint = null, sprintT; // { start, dur, words }
+const sprintIn = $('sprint');
+sprintIn.addEventListener('change', () => {
+  clearInterval(sprintT);
+  sprint = sprintIn.value ? { start: Date.now(), dur: sprintIn.value * 60000, words: 0 } : null;
+  if (sprint) sprintT = setInterval(tickSprint, 1000);
+  tickSprint(); ta.focus();
+});
+function tickSprint() {
+  const bar = $('sprintbar'), clock = $('clock');
+  if (!sprint) { bar.style.width = '0'; clock.textContent = ''; return; }
+  const left = sprint.start + sprint.dur - Date.now();
+  if (left <= 0) {
+    clearInterval(sprintT); sfx.bell(); setTimeout(() => sfx.bell(), 180);
+    clock.textContent = ' · ' + tr('sprintDone', sprint.words);
+    sprint = null; sprintIn.value = ''; bar.style.width = '0';
+    setTimeout(() => { if (!sprint) clock.textContent = ''; }, 6000);
+    return;
+  }
+  bar.style.width = left / sprint.dur * 100 + '%';
+  const s = Math.ceil(left / 1000);
+  clock.textContent = ` · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+goalIn.addEventListener('change', () => ta.focus());
+volIn.addEventListener('input', () => { vol = +volIn.value; if (master) master.gain.value = vol * vol; save(); });
+volIn.addEventListener('change', () => { sfx.key(); ta.focus(); });
+// one line per theme. The Color Hunt palettes are mapped onto paper / ink / faint text / accent (caret,
+// goal) / rule (input underlines) / lamp (the light band). dark: native controls go dark too.
+const THEMES = {
+  papier:    { name: 'Papier',    paper: '#fbfaf6', ink: '#1d1b18', faint: '#8b857a', accent: '#c8553d', rule: '#d8d3c8', lamp: 'rgba(255,196,110,.20)' },
+  // light pastel palettes have no dark colour, so ink and faint are darkened shades of a palette colour
+  lagune:    { name: 'Lagune',    paper: '#ffefd2', ink: '#1f3d3c', faint: '#4f8584', accent: '#6ab0af', rule: '#f5a89a', lamp: 'rgba(245,168,154,.28)' }, // colorhunt ffefd2 6ab0af f5a89a fff2a5
+  lin:       { name: 'Lin',       paper: '#f9f8f6', ink: '#2b2620', faint: '#9a8b78', accent: '#a88d6c', rule: '#d9cfc7', lamp: 'rgba(201,181,156,.24)' }, // colorhunt f9f8f6 efe9e3 d9cfc7 c9b59c
+  peche:    { name: 'Pêche',     paper: '#fffad3', ink: '#3b2a2a', faint: '#b08c80', accent: '#e88a8a', rule: '#ffccb8', lamp: 'rgba(255,190,150,.35)' }, // colorhunt fffad3 ffdbb0 ffccb8 ffb1b1
+  petale:   { name: 'Pétale',    paper: '#fcf8f8', ink: '#3a2426', faint: '#b08588', accent: '#e07c7c', rule: '#f9dfdf', lamp: 'rgba(245,175,175,.30)' }, // colorhunt fcf8f8 fbefef f9dfdf f5afaf
+  // dark palettes with no light colour: ink is a light tint of a palette colour
+  cafenoir:  { name: 'Café noir', paper: '#1f150c', ink: '#e1dcc9', faint: '#8f8370', accent: '#e1dcc9', rule: '#412d15', lamp: 'rgba(225,200,150,.07)', dark: true }, // colorhunt 000000 1f150c 412d15 e1dcc9
+  braise:   { name: 'Braise',    paper: '#280905', ink: '#f3d6c3', faint: '#a8705c', accent: '#e6501b', rule: '#740a03', lamp: 'rgba(230,80,27,.12)', dark: true }, // colorhunt 280905 740a03 c3110c e6501b
+  ardoise:   { name: 'Ardoise',   paper: '#37353e', ink: '#d3dad9', faint: '#8e8a93', accent: '#c49a9a', rule: '#715a5a', lamp: 'rgba(211,218,217,.07)', dark: true }, // colorhunt 37353e 44444e 715a5a d3dad9
+  grenat:    { name: 'Grenat',    paper: '#2c2c2c', ink: '#f2dfe3', faint: '#a07f8c', accent: '#f7374f', rule: '#522546', lamp: 'rgba(247,55,79,.10)', dark: true }, // colorhunt f7374f 88304e 522546 2c2c2c
+  amethyste: { name: 'Améthyste', paper: '#1a1a1d', ink: '#ecdde6', faint: '#8c6f84', accent: '#a64d79', rule: '#6a1e55', lamp: 'rgba(166,77,121,.13)', dark: true }, // colorhunt 1a1a1d 3b1c32 6a1e55 a64d79
+};
+const themeIn = $('theme');
+themeIn.innerHTML = Object.entries(THEMES).map(([k, t]) => `<option value="${k}">${t.name}</option>`).join('');
+function setTheme(k) {
+  const t = THEMES[k] || THEMES.papier, s = document.documentElement.style;
+  for (const v of ['paper', 'ink', 'faint', 'accent', 'rule', 'lamp']) s.setProperty('--' + v, t[v]);
+  s.setProperty('--ribbon', t.ribbon || (t.dark ? '#ff7a66' : '#b8322a')); // red ribbon, brighter on dark paper
+  s.colorScheme = t.dark ? 'dark' : 'light';
+}
+themeIn.addEventListener('change', () => { setTheme(themeIn.value); save(); ta.focus(); });
+
+const fontIn = $('font');
+function setFont(name) {
+  page.style.setProperty('--font', `'${name}', ui-monospace, monospace`);
+  document.fonts.load(`1em '${name}'`).then(render); // metrics change: re-center the caret line once loaded
+}
+fontIn.addEventListener('change', () => { setFont(fontIn.value); save(); ta.focus(); });
+// text size: the column is 62ch wide, so it grows with the font
+const SIZES = { s: 'clamp(15px, 1.7vw, 18px)', m: 'clamp(17px, 2.1vw, 22px)', l: 'clamp(20px, 2.7vw, 28px)' };
+const sizeIn = $('size');
+const setSize = k => { page.style.setProperty('--size', SIZES[k] || SIZES.m); render(); };
+sizeIn.addEventListener('change', () => { setSize(sizeIn.value); save(); });
+const kitIn = $('kit');
+kitIn.addEventListener('change', () => {
+  kit = KITS[kitIn.value]; save(); ta.focus();
+  [0, 130, 260, 390].forEach((d, i) => setTimeout(() => i === 2 ? sfx.space() : sfx.key(), d)); // preview
+});
+// after any setting in the bar, keys go back to the text (otherwise the first arrow press lands on a checkbox)
+$('bar').addEventListener('change', e => { if (e.target !== goalIn) ta.focus(); });
+$('optBell').addEventListener('change', () => save());
+$('optNoBack').addEventListener('change', () => save());
+$('optRibbon').addEventListener('change', e => setRibbon(e.target.checked));
+$('optBlind').addEventListener('change', e => { document.body.classList.toggle('blind', e.target.checked); save(); });
+$('fs').addEventListener('click', () => {
+  document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  ta.focus();
+});
+
+// ---------- language: browser language unless picked by hand ----------
+const langIn = $('lang');
+const TH = { papier: 'thPapier', lagune: 'thLagune', lin: 'thLin', peche: 'thPeche', cafenoir: 'thCafe', braise: 'thBraise', ardoise: 'thArdoise', petale: 'thPetale', grenat: 'thGrenat', amethyste: 'thAmethyste' };
+let langPicked = false; // false: follow the browser language; true: the user picked one in the menu
+langIn.innerHTML = Object.entries(I18N).map(([k, d]) => `<option value="${k}">${d.name}</option>`).join('');
+function applyLang() {
+  LANG = langPicked ? langIn.value : detectLang();
+  langIn.value = LANG;
+  document.documentElement.lang = LANG;
+  document.documentElement.dir = LANG === 'ar' ? 'rtl' : 'ltr';
+  for (const e of document.querySelectorAll('[data-i18n]')) e.textContent = tr(e.dataset.i18n);
+  for (const e of document.querySelectorAll('[data-i18n-title]')) e.title = tr(e.dataset.i18nTitle);
+  for (const e of document.querySelectorAll('[data-i18n-aria]')) e.setAttribute('aria-label', tr(e.dataset.i18nAria));
+  for (const o of themeIn.options) o.textContent = tr(TH[o.value]);
+  for (const o of sprintIn.options) if (o.value) o.textContent = `${o.value} ${tr('min')}`;
+  for (const k of document.querySelectorAll('kbd')) k.textContent = MOD;
+  fmt = new Intl.DateTimeFormat(LANG, { dateStyle: 'medium', timeStyle: 'short' });
+  if (cur) { // the count may differ between segmenters: re-base it so switching language doesn't log words
+    lastWords = wordCount(cleanText(ta.value, cur.marks)); nEl.textContent = lastWords.toLocaleString(LANG);
+    for (const n of page.children) n._k = null; // the sentence cache doesn't know the language (the placeholder lives in it)
+    render(); counter();
+  }
+}
+langIn.addEventListener('change', () => { langPicked = true; applyLang(); save(); });
+
+// ---------- persistence: settings + notes ----------
+const KEY = 'typewriter-focus', NOTES = 'typewriter-notes', CUR = 'typewriter-current';
+let notes = [], cur = null;
+let fmt; // date format of the current language, set by applyLang()
+const titleOf = n => n.title || fmt.format(n.updated); // untitled note = date of its last edit
+const blank = () => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '', text: '', goal: '', caret: 0, marks: [], updated: Date.now() });
+const newest = () => [...notes].sort((a, b) => b.updated - a.updated);
+
+addEventListener('pagehide', save); // don't lose the last 400 ms of typing
+function save() {
+  if (!cur) return;
+  cur.text = ta.value; cur.goal = goalIn.value; cur.caret = ta.selectionEnd;
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ vol, kit: kitIn.value, font: fontIn.value, size: sizeIn.value, theme: themeIn.value, lang: langPicked ? langIn.value : '',
+      bell: $('optBell').checked, noBack: $('optNoBack').checked, blind: $('optBlind').checked }));
+    localStorage.setItem(NOTES, JSON.stringify(notes));
+    localStorage.setItem(CUR, cur.id);
+  } catch {}
+}
+function openNote(n) {
+  if (cur && cur !== n) save(); // keep the note we're leaving
+  cur = n; n.marks ||= []; // notes from before marks existed
+  ta.value = prevText = n.text; goalIn.value = n.goal;
+  ta.setSelectionRange(n.caret, n.caret);
+  strike = -1; manual = 0; bellLine = null;
+  lastWords = wordCount(cleanText(n.text, n.marks)); nEl.textContent = lastWords.toLocaleString(LANG); // set first so opening a finished note doesn't ring or log
+  counter(); render(); save();
+}
+
+// flip to the previous/next note (creation order, stable while editing), with a slide that follows
+// the key: the page leaves on one side, the next one comes in from the other. Uses the CSS `translate`
+// property so it adds to the transform that centres the page instead of fighting it.
+let flipping = false;
+function flip(dir, slide) {
+  if (flipping || notes.length < 2) return;
+  const next = notes[(notes.indexOf(cur) + dir + notes.length) % notes.length];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return openNote(next);
+  flipping = true;
+  page.animate([{ translate: '0 0', opacity: 1 }, { translate: `${-slide * 7}vw 0`, opacity: 0 }], { duration: 140, easing: 'ease-in' })
+    .finished.then(() => {
+      openNote(next);
+      return page.animate([{ translate: `${slide * 7}vw 0`, opacity: 0 }, { translate: '0 0', opacity: 1 }], { duration: 220, easing: 'ease-out' }).finished;
+    })
+    .finally(() => { flipping = false; });
+}
+
+// ---------- notes UI ----------
+const dlg = $('notes');
+$('new').addEventListener('click', () => {
+  if (ta.value.trim()) { const n = blank(); notes.push(n); openNote(n); sfx.enter(); } // empty note: nothing to keep
+  ta.focus();
+});
+$('open').addEventListener('click', () => { save(); list(); $('streak').textContent = streakText(); dlg.showModal(); });
+for (const d of document.querySelectorAll('dialog')) {
+  d.querySelector('.x').addEventListener('click', () => d.close());
+  d.addEventListener('close', () => ta.focus());
+  d.addEventListener('click', e => { if (e.target === d) d.close(); }); // backdrop click
+}
+$('export').addEventListener('click', () => { // struck letters are corrections: they don't get exported
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([cleanText(ta.value, cur.marks)], { type: 'text/plain;charset=utf-8' }));
+  a.download = titleOf(cur).replace(/[\\/:*?"<>|]+/g, '-').trim() + '.txt';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  ta.focus();
+});
+
+function list() {
+  const ul = $('list'); ul.innerHTML = '';
+  for (const n of newest()) {
+    const li = document.createElement('li');
+    li.classList.toggle('cur', n === cur);
+    li.innerHTML = `<input class="title" aria-label="${tr('titleAria')}"><span class="meta"></span><span class="peek"></span><button class="del" aria-label="${tr('del')}">✕</button>`;
+    const [title, meta, peek, del] = li.children;
+    title.value = n.title; title.placeholder = fmt.format(n.updated);
+    meta.textContent = (n.title ? fmt.format(n.updated) + ' · ' : '') + tr('wordsN', wordCount(cleanText(n.text, n.marks))); // untitled: the title already is the date
+    peek.textContent = cleanText(n.text, n.marks).replace(/\s+/g, ' ').slice(0, 90) || tr('empty');
+    title.addEventListener('input', () => { n.title = title.value.trim() ? title.value : ''; save(); });
+    // delete takes two clicks: ✕ arms it, "effacer ?" confirms. No blocking confirm().
+    del.addEventListener('click', e => {
+      e.stopPropagation();
+      if (!del.classList.contains('arm')) { del.classList.add('arm'); del.textContent = tr('confirmDel'); return; }
+      remove(n);
+    });
+    li.addEventListener('mouseleave', () => { del.classList.remove('arm'); del.textContent = '✕'; });
+    li.addEventListener('click', e => { if (e.target !== title) { openNote(n); dlg.close(); } });
+    ul.append(li);
+  }
+}
+function remove(n) {
+  notes = notes.filter(x => x !== n);
+  if (n === cur) {
+    const next = newest()[0] || (notes.push(blank()), notes[0]);
+    cur = null; openNote(next);
+  } else save();
+  list();
+}
+
+// ---------- boot ----------
+let start;
+try {
+  const st = JSON.parse(localStorage.getItem(KEY)) || {};
+  notes = JSON.parse(localStorage.getItem(NOTES)) || [];
+  // migration: the single text of earlier versions becomes the first note
+  if (!notes.length && st.text) notes.push({ ...blank(), text: st.text, goal: st.goal || '', caret: st.caret || 0 });
+  vol = st.vol ?? .5;
+  if (KITS[st.kit]) { kitIn.value = st.kit; kit = KITS[st.kit]; }
+  if (st.font) fontIn.value = st.font;
+  if (I18N[st.lang]) { langIn.value = st.lang; langPicked = true; }
+  if (SIZES[st.size]) sizeIn.value = st.size;
+  if (THEMES[st.theme]) themeIn.value = st.theme;
+  if (st.bell === false) $('optBell').checked = false;
+  $('optNoBack').checked = !!st.noBack;
+  $('optBlind').checked = !!st.blind; document.body.classList.toggle('blind', !!st.blind);
+  start = notes.find(n => n.id === localStorage.getItem(CUR));
+} catch {}
+if (!start) start = newest()[0] || (notes.push(blank()), notes[0]);
+volIn.value = vol;
+setTheme(themeIn.value);
+applyLang();
+if (!fontIn.value) fontIn.value = 'Courier Prime'; // a stored font that's no longer in the list
+setFont(fontIn.value);
+setSize(sizeIn.value);
+openNote(start);
+document.fonts.ready.then(render);
+ta.focus();
+</script>
+<script src="intro.js"></script>
+</body>
+</html>

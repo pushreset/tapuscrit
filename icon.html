@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Tapuscrit — icône</title>
+<!-- Generates the app icon: a portable typewriter in isometric 3D (three.js).
+     Open it to see the renders; each PNG has a download link. -->
+<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@700&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; padding: 24px; background: #e9e5dc; font: 13px system-ui, sans-serif; color: #555;
+         display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-end; }
+  figure { margin: 0; text-align: center; }
+  figure img { display: block; margin: 0 auto 6px; background: repeating-conic-gradient(#0000 0 25%, #0001 0 50%) 0 0 / 16px 16px; }
+</style>
+<script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+await document.fonts.load('700 200px "Courier Prime"');
+
+const S = 1024; // render big, then downscale: much cleaner than rendering at 32px
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(S, S, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = .95;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; // reflections for the chrome
+
+// ---------- materials: a mint portable, cream keys, chrome trims, black platen ----------
+const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .45, ...o });
+const body = new THREE.MeshPhysicalMaterial({ color: '#4fc2ab', roughness: .5, clearcoat: .3, clearcoatRoughness: .35 });
+const keyMat = M('#efe9da', { roughness: .35 });
+const chrome = M('#e4e1db', { metalness: 1, roughness: .14 });
+const black = M('#141414', { roughness: .5 });
+const dark = M('#232323', { roughness: .7 });
+const red = M('#c8553d', { roughness: .5 }); // the ribbon, in the app's caret red
+
+// the sheet of paper: a few typed lines, one in red
+const c = document.createElement('canvas'); c.width = 520; c.height = 380;
+const g = c.getContext('2d');
+g.fillStyle = '#fbfaf6'; g.fillRect(0, 0, c.width, c.height);
+g.fillStyle = '#1d1b18'; g.font = '700 64px "Courier Prime"'; g.fillText('Tapuscrit', 60, 105);
+[[60, 170, 400], [60, 225, 350], [60, 280, 380]].forEach(([x, y, w], i) => { g.fillStyle = i === 1 ? '#c8553d' : '#8b857a'; g.fillRect(x, y, w, 14); });
+const paperTex = new THREE.CanvasTexture(c);
+paperTex.colorSpace = THREE.SRGBColorSpace; paperTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+const tw = new THREE.Group();
+const add = (geo, mat, x, y, z, o = {}) => {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z);
+  if (o.rx) m.rotation.x = o.rx; if (o.ry) m.rotation.y = o.ry; if (o.rz) m.rotation.z = o.rz;
+  if (o.sx) m.scale.x = o.sx;
+  m.castShadow = true; m.receiveShadow = true; tw.add(m); return m;
+};
+
+// body: base with the keyboard, hood at the back
+add(new RoundedBoxGeometry(4.2, .55, 3.0, 4, .14), body, 0, .275, .1);
+add(new RoundedBoxGeometry(4.2, .62, 1.55, 4, .16), body, 0, .82, -.72);
+add(new THREE.BoxGeometry(4.16, .05, .06), chrome, 0, .53, .07);                  // chrome trim under the hood
+add(new RoundedBoxGeometry(.55, .2, .04, 2, .02), chrome, 0, .82, .07);           // blank badge
+add(new THREE.BoxGeometry(.4, .11, .05), dark, 0, .82, .085);
+add(new THREE.CylinderGeometry(.62, .62, .03, 48), dark, 0, 1.13, -.38, { sx: 1.55 }); // typebar opening
+add(new THREE.BoxGeometry(.7, .03, .09), red, 0, 1.15, -.42);                     // ribbon showing through
+
+// keyboard well and four staggered rows of round keys on stems, rising toward the back
+add(new THREE.BoxGeometry(3.75, .12, 1.5), dark, 0, .55, .66);
+const keyGeo = new THREE.CylinderGeometry(.125, .125, .07, 32), stemGeo = new THREE.CylinderGeometry(.025, .025, 1, 8);
+[10, 11, 11, 12].forEach((n, r) => {
+  const z = 1.2 - r * .33, top = .72 + r * .07;
+  for (let i = 0; i < n; i++) {
+    const x = (i - (n - 1) / 2) * .29 + r * .04;
+    add(keyGeo, keyMat, x, top, z);
+    add(stemGeo, dark, x, (.61 + top) / 2, z).scale.y = top - .61;
+  }
+});
+add(new RoundedBoxGeometry(2.1, .07, .2, 2, .03), keyMat, .1, .66, 1.5);          // space bar
+
+// carriage: platen roller, knobs, rail, paper, return lever
+add(new THREE.CylinderGeometry(.27, .27, 4.5, 48), black, 0, 1.25, -1.25, { rz: Math.PI / 2 });
+for (const sx of [-1, 1]) {
+  add(new THREE.CylinderGeometry(.31, .31, .24, 40), black, sx * 2.37, 1.25, -1.25, { rz: Math.PI / 2 });
+  add(new THREE.CylinderGeometry(.2, .2, .07, 40), chrome, sx * 2.52, 1.25, -1.25, { rz: Math.PI / 2 });
+}
+add(new THREE.BoxGeometry(4.6, .07, .1), chrome, 0, 1.05, -1.58);
+const paper = add(new THREE.PlaneGeometry(2.6, 1.9), new THREE.MeshStandardMaterial({ map: paperTex, roughness: .9, side: THREE.DoubleSide }), 0, 2.05, -1.38, { rx: -.2 });
+paper.castShadow = false;
+// carriage return lever: from the left end of the carriage, up and toward the front-left, with a paddle
+{
+  const from = new THREE.Vector3(-2.3, 1.42, -1.05), dir = new THREE.Vector3(-.75, .45, .5).normalize(), len = .95;
+  const arm = add(new THREE.BoxGeometry(.07, .07, len), chrome, ...from.clone().addScaledVector(dir, len / 2).toArray());
+  arm.lookAt(from.clone().addScaledVector(dir, len));
+  const tip = from.clone().addScaledVector(dir, len);
+  const pad = add(new RoundedBoxGeometry(.32, .05, .16, 2, .02), chrome, ...tip.toArray());
+  pad.lookAt(tip.clone().add(dir)); pad.rotateX(-.3);
+}
+scene.add(tw);
+
+// soft shadow under the machine; on a transparent background only the shadow shows
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ opacity: .22 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const sun = new THREE.DirectionalLight('#fff4e6', 1.7);
+sun.position.set(-3, 10, 4); sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5 });
+sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 6;
+scene.add(sun);
+
+// ---------- isometric orthographic camera, framed tight on the machine ----------
+const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 100);
+cam.position.set(10, 10, 10); cam.lookAt(0, .8, 0); cam.updateMatrixWorld();
+// frame on the actual vertices (a bounding box would add empty corners around the machine)
+let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+const v = new THREE.Vector3();
+tw.updateMatrixWorld(true);
+tw.traverse(o => {
+  if (!o.isMesh) return;
+  const p = o.geometry.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).applyMatrix4(cam.matrixWorldInverse);
+    x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+  }
+});
+const half = Math.max(x1 - x0, y1 - y0) / 2 * 1.03, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+Object.assign(cam, { left: cx - half, right: cx + half, top: cy + half, bottom: cy - half });
+cam.updateProjectionMatrix();
+renderer.render(scene, cam);
+
+// ---------- downscale by halving (stays sharp), export ----------
+function scaled(size, bg) {
+  let src = renderer.domElement, w = S;
+  while (w / 2 >= size) {
+    const h = document.createElement('canvas'); h.width = h.height = w / 2;
+    const hg = h.getContext('2d'); hg.imageSmoothingQuality = 'high'; hg.drawImage(src, 0, 0, w / 2, w / 2);
+    src = h; w /= 2;
+  }
+  const out = document.createElement('canvas'); out.width = out.height = size;
+  const og = out.getContext('2d'); og.imageSmoothingQuality = 'high';
+  if (bg) { og.fillStyle = bg; og.fillRect(0, 0, size, size); const m = size * .12; og.drawImage(src, m, m, size - 2 * m, size - 2 * m); }
+  else og.drawImage(src, 0, 0, size, size);
+  return out.toDataURL('image/png');
+}
+window.icons = {
+  'icon-512.png': scaled(512),
+  'apple-touch-icon.png': scaled(180, '#fbfaf6'), // iOS wants an opaque square
+  'favicon-32.png': scaled(32),
+};
+for (const [name, url] of Object.entries(window.icons)) {
+  document.body.insertAdjacentHTML('beforeend', `<figure><img src="${url}" width="${name.includes('32') ? 64 : 180}" style="image-rendering:${name.includes('32') ? 'pixelated' : 'auto'}"><a download="${name}" href="${url}">${name}</a></figure>`);
+}
+window.done = true;
+</script>
+</body>
+</html>
