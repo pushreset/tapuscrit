@@ -109,6 +109,8 @@
   body.ribbon .caret { background: var(--ribbon); }
   #ink { display: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ribbon); margin-left: 8px; vertical-align: 1px; }
   body.ribbon #ink { display: inline-block; }
+  /* fade unchecked: earlier sentences keep the ink of the current one (blind, more specific, still wins) */
+  body.nodim .s { opacity: 1; filter: none; }
   /* blind writing: only the sentence being typed is visible */
   body.blind .s:not(.on) { opacity: 0; }
   .ph { position: absolute; margin-inline-start: 1ch; color: var(--faint); opacity: .6; white-space: nowrap; font-style: italic; }
@@ -256,6 +258,7 @@
       <label title="⌘B : encre rouge jusqu’à la fin de la phrase. Sur une sélection : la passe en rouge, ou la remet en noir"><input type="checkbox" id="optRibbon"> <span data-i18n="ribbon">ruban rouge</span> <kbd dir="ltr">⌘B</kbd></label>
       <label data-i18n-title="noBackTip"><input type="checkbox" id="optNoBack"> <span data-i18n="noBack">sans retour arrière</span></label>
       <label data-i18n-title="blindTip"><input type="checkbox" id="optBlind"> <span data-i18n="blind">à l'aveugle</span></label>
+      <label data-i18n-title="fadeTip"><input type="checkbox" id="optFade" checked> <span data-i18n="fade">estomper le passé</span></label>
     </div>
   </div>
   <div class="row">
@@ -269,6 +272,8 @@
       <button id="new" class="t" data-i18n="newNote" data-i18n-title="newTip">＋ nouvelle</button>
       <button id="open" class="t" data-i18n="notes" data-i18n-title="notesTip">notes</button>
       <button id="export" class="t" dir="ltr" data-i18n-title="exportTip">↓ .txt</button>
+      <button id="import" class="t" dir="ltr" data-i18n-title="importTip">↑ .txt</button>
+      <input type="file" id="importFile" accept=".txt,text/plain" multiple hidden>
       <button id="fs" data-i18n-title="fullscreen" data-i18n-aria="fullscreen">⛶</button>
     </span>
   </div>
@@ -797,6 +802,7 @@ $('optBell').addEventListener('change', () => save());
 $('optNoBack').addEventListener('change', () => save());
 $('optRibbon').addEventListener('change', e => setRibbon(e.target.checked));
 $('optBlind').addEventListener('change', e => { document.body.classList.toggle('blind', e.target.checked); save(); });
+$('optFade').addEventListener('change', e => { document.body.classList.toggle('nodim', !e.target.checked); save(); });
 $('fs').addEventListener('click', () => {
   document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   ta.focus();
@@ -841,7 +847,7 @@ function save() {
   cur.text = ta.value; cur.goal = goalIn.value; cur.caret = ta.selectionEnd;
   try {
     localStorage.setItem(KEY, JSON.stringify({ vol, kit: kitIn.value, font: fontIn.value, size: sizeIn.value, theme: themeIn.value, lang: langPicked ? langIn.value : '',
-      bell: $('optBell').checked, noBack: $('optNoBack').checked, blind: $('optBlind').checked }));
+      bell: $('optBell').checked, noBack: $('optNoBack').checked, blind: $('optBlind').checked, fade: $('optFade').checked }));
     localStorage.setItem(NOTES, JSON.stringify(notes));
     localStorage.setItem(CUR, cur.id);
   } catch {}
@@ -893,6 +899,21 @@ $('export').addEventListener('click', () => { // struck letters are corrections:
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   ta.focus();
 });
+// import: one note per .txt file, the last one opens
+const importFile = $('importFile');
+$('import').addEventListener('click', () => importFile.click());
+importFile.addEventListener('change', async () => {
+  const files = [...importFile.files];
+  importFile.value = ''; // so the same file can be picked again
+  if (!files.length) return;
+  if (!ta.value.trim()) notes = notes.filter(x => x !== cur); // empty note: nothing to keep
+  let n;
+  for (const f of files) { // CRLF → LF: the textarea normalises, and prevText / marks must match it
+    n = { ...blank(), title: f.name.replace(/\.txt$/i, ''), text: (await f.text()).replace(/\r\n?/g, '\n') };
+    notes.push(n);
+  }
+  openNote(n); sfx.enter(); ta.focus();
+});
 
 function list() {
   const ul = $('list'); ul.innerHTML = '';
@@ -941,6 +962,7 @@ try {
   if (st.bell === false) $('optBell').checked = false;
   $('optNoBack').checked = !!st.noBack;
   $('optBlind').checked = !!st.blind; document.body.classList.toggle('blind', !!st.blind);
+  if (st.fade === false) { $('optFade').checked = false; document.body.classList.add('nodim'); }
   start = notes.find(n => n.id === localStorage.getItem(CUR));
 } catch {}
 if (!start) start = newest()[0] || (notes.push(blank()), notes[0]);
